@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
     WindowGroup { Home(ride: ride).onOpenURL { ride.receive($0) }.preferredColorScheme(.light) }
   }
 }
-private let ink = Color(red: 0.06, green: 0.11, blue: 0.19)
+private let paper = Color(red: 0.98, green: 0.965, blue: 0.935)
+private let ink = Color(white: 0.075)
 private let ocean = Color(red: 0.08, green: 0.26, blue: 0.88)
 private let red = Color(red: 0.86, green: 0.22, blue: 0.09)
 extension View {
@@ -40,9 +41,7 @@ struct Home: View {
       VStack(spacing: 9) {
         if ride.navigating {
           guidance
-        } else if ride.picking == nil {
-          header
-        } else {
+        } else if ride.picking != nil {
           Text(ride.picking!.rawValue + " · déplace la carte").font(.headline).panel()
         }
         if !ride.message.isEmpty {
@@ -64,11 +63,11 @@ struct Home: View {
           }.panel()
         }
         Spacer()
-        tools
+        if ride.navigating { tools }
         if ride.navigating { controls } else { bottom }
         Text("© les contributeurs OpenStreetMap").font(.caption2).padding(.horizontal, 6)
           .background(.thinMaterial, in: Capsule()).allowsHitTesting(false)
-      }.padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 24)
+      }.padding(.horizontal, 20).padding(.bottom, 12)
     }.foregroundStyle(ink).tint(ocean)
       .sheet(item: $ride.searching) { field in
         SearchView(ride: ride, field: field).presentationDetents([.medium, .large])
@@ -84,42 +83,23 @@ struct Home: View {
         if p == .active && ride.navigating && !ride.demo { ride.locate() }
       }
   }
-  var header: some View {
-    HStack(spacing: 10) {
-      VStack(alignment: .leading, spacing: 10) {
-        Button {
-          ride.searching = .origin
-        } label: {
-          HStack {
-            Image(systemName: "location.fill").foregroundStyle(ocean)
-            Text(ride.origin?.label ?? "Ma position")
-            Spacer()
-            Image(systemName: "pencil")
-          }.font(.subheadline.weight(.medium))
-        }
-        Divider()
-        Button {
-          ride.searching = .destination
-        } label: {
-          HStack {
-            Image(systemName: "magnifyingglass")
-            Text(ride.destination?.label ?? "Où vas-tu ?").font(.title3.bold())
-            Spacer()
-          }
-        }
-      }.lineLimit(1).padding(16).background(
-        .regularMaterial, in: RoundedRectangle(cornerRadius: 23)
-      ).shadow(color: .black.opacity(0.12), radius: 7, y: 4)
-      Menu {
-        Text(ride.graph?.region.name ?? "Traverse")
-        Button("Importer un territoire", systemImage: "square.and.arrow.down") { files = true }
-        Toggle("Rues locales", isOn: $ride.offline)
-        if let m = ride.graph?.region { Text(m.revision + " · " + m.reminder) }
-        Button("Effacer le trajet", systemImage: "xmark") { ride.finish() }
-      } label: {
-        Image(systemName: "ellipsis").roundTool()
-      }.accessibilityLabel("Territoires et options")
-    }
+  var territoryMenu: some View {
+    Menu {
+      Button("Modifier le départ", systemImage: "location") { ride.searching = .origin }
+      Button("Modifier la destination", systemImage: "magnifyingglass") { ride.searching = .destination }
+      Button("Recentrer", systemImage: "location.fill") {
+        ride.locate()
+        ride.recenter = UUID()
+        ride.following = true
+        ride.focus = UUID()
+      }
+      Button("Importer un territoire", systemImage: "square.and.arrow.down") { files = true }
+      Toggle("Rues locales", isOn: $ride.offline)
+      if let region = ride.graph?.region { Text(region.name + " · " + region.revision) }
+      Button("Effacer le trajet") { ride.finish() }
+    } label: {
+      Image(systemName: "ellipsis").roundTool(44)
+    }.accessibilityLabel("Territoire et options du trajet")
   }
   @ViewBuilder var bottom: some View {
     if let field = ride.picking {
@@ -162,6 +142,7 @@ struct Home: View {
     } else if let r = ride.route {
       VStack(spacing: 12) {
         HStack {
+          territoryMenu
           Label(meters(r.ride), systemImage: "bicycle").foregroundStyle(ocean)
           Spacer()
           Label(meters(r.walk), systemImage: "figure.walk").foregroundStyle(Color.brown)
@@ -186,58 +167,39 @@ struct Home: View {
         }
       }.panel()
     } else {
-      HStack {
-        VStack(alignment: .leading) {
-          Text(ride.graph?.region.name ?? "Traverse").font(.headline)
-          Text(ride.local ? "Carte locale" : "Profil famille").font(.caption)
+      VStack(alignment: .leading, spacing: 5) {
+        Button { ride.searching = .destination } label: {
+          HStack(spacing: 14) {
+            Image(systemName: "magnifyingglass")
+            Text(ride.destination?.label ?? "Où vas-tu ?").lineLimit(1)
+            Spacer()
+          }.font(.title2.weight(.medium)).padding(.horizontal, 20).frame(minHeight: 58)
+            .background(.regularMaterial, in: Capsule())
         }
-        Spacer()
-        Button {
-          ride.picking = .destination
-        } label: {
-          Label("Placer un point", systemImage: "mappin").font(.subheadline.bold()).foregroundStyle(
-            .white
-          ).padding(14).background(ocean, in: Capsule())
+        HStack {
+          Button { ride.picking = .destination } label: {
+            Label("Placer un point", systemImage: "mappin").padding(.horizontal, 16)
+              .frame(minHeight: 44).background(.thinMaterial, in: Capsule())
+          }
+          Spacer()
+          territoryMenu
         }
-      }.panel()
+      }
     }
   }
   var tools: some View {
     HStack {
       Spacer()
-      VStack(spacing: 10) {
-        if ride.navigating {
-          Button {
-            ride.north.toggle()
-          } label: {
-            Image(systemName: ride.north ? "safari.fill" : "safari").roundTool()
-          }.accessibilityLabel("Nord en haut")
-          Button {
-            ride.flat.toggle()
-          } label: {
-            Text(ride.flat || ride.walkRange != nil ? "3D" : "2D").roundTool()
-          }
-        }
-        Button {
-          if !ride.navigating {
-            ride.locate()
-            ride.recenter = UUID()
-          }
-          ride.following = true
-          ride.focus = UUID()
-        } label: {
-          Image(systemName: "location.fill").roundTool()
-        }.accessibilityLabel("Recentrer")
-        if ride.navigating {
-          Button {
-            ride.bell?.currentTime = 0
-            ride.bell?.play()
-          } label: {
-            Image(systemName: "bell.fill").font(.title).frame(width: 60, height: 60)
-              .foregroundStyle(ink).background(.yellow, in: Circle()).shadow(radius: 4)
-          }.accessibilityLabel("Faire sonner la sonnette")
-        }
-      }
+      Button {
+        ride.following = true
+        ride.focus = UUID()
+      } label: { Image(systemName: "location.fill").roundTool() }
+        .accessibilityLabel("Recentrer")
+      Button {
+        ride.bell?.currentTime = 0
+        ride.bell?.play()
+      } label: { Image(systemName: "bell").roundTool(56) }
+        .accessibilityLabel("Faire sonner la sonnette")
     }
   }
   @ViewBuilder var guidance: some View {
@@ -247,36 +209,36 @@ struct Home: View {
       let approaching = cue.icon == "figure.walk" && d < max(45, (ride.fix?.speed ?? 0) * 12)
       let title =
         walking ? (ride.current?.cross == true ? "Passage piéton" : "Vélo à la main") : cue.title
-      VStack(alignment: .leading, spacing: 6) {
+      let parts = meters(d).split(separator: " ")
+      VStack(alignment: .leading, spacing: 3) {
         if ride.suspended {
           Text("Guidage suspendu").font(.title.bold())
+        } else if walking {
+          Image(systemName: "figure.walk").font(.largeTitle)
+          Text("À pied").font(.system(size: 56, weight: .semibold))
+          Text(cue.icon == "bicycle" ? "Reste à pied jusqu’à la sortie" : title)
+            .font(.title3.weight(.medium))
         } else {
-          HStack(spacing: 14) {
-            Image(systemName: walking ? "figure.walk" : cue.icon).font(
-              .system(size: 40, weight: .bold)
-            ).foregroundStyle(walking || approaching ? Color.brown : ocean)
-            VStack(alignment: .leading, spacing: 0) {
-              Text(meters(d)).font(.system(size: 43, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-              Text(title).font(.title2.bold()).minimumScaleFactor(0.7).lineLimit(1)
-            }
-            Spacer()
-          }
-          HStack {
-            Rectangle().fill(red).frame(width: 4, height: 19)
-            Text(
-              walking
-                ? (cue.icon == "bicycle" ? "Reste à pied jusqu’à la sortie" : cue.title)
-                : (ride.justResumed
-                  ? "Reprends le vélo · " + g.region.reminder
-                  : approaching ? "Vélo à la main au passage" : g.region.reminder + " en sortie")
-            ).font(.headline)
+          HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(String(parts.first ?? "")).font(.system(size: 88, weight: .semibold))
+              .monospacedDigit().tracking(-3)
+            Text(String(parts.last ?? "")).font(.largeTitle.weight(.medium))
+          }.lineLimit(1).minimumScaleFactor(0.65)
+          Text(title).font(.largeTitle.bold())
+          if approaching || ride.justResumed || cue.icon.contains("turn") || cue.icon.contains("left") || cue.icon.contains("right") {
+            HStack(spacing: 9) {
+              Rectangle().fill(red).frame(width: 3, height: 19)
+              Text(approaching ? "Vélo à la main au passage" :
+                ride.justResumed ? "Reprends le vélo · " + g.region.reminder : g.region.reminder + " en sortie")
+                .font(.headline)
+            }.padding(.top, 3)
           }
         }
         if ride.uncertain {
           Label("Position imprécise", systemImage: "location.slash").foregroundStyle(red).bold()
         }
-      }.frame(maxWidth: .infinity, alignment: .leading).panel()
+      }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+        .background { paper.padding(.horizontal, -20).ignoresSafeArea(edges: .top) }
     }
   }
   var controls: some View {
@@ -297,6 +259,8 @@ struct Home: View {
         Button("Terminer") { ride.finish() }.foregroundStyle(red)
         Spacer()
         Menu {
+          Toggle("Nord en haut", isOn: $ride.north)
+          Toggle("Vue de dessus", isOn: $ride.flat)
           Button("Éviter ce tronçon") {
             if let r = ride.route {
               let index = min(ride.tracker.index + 1, r.legs.count - 1)
@@ -309,7 +273,8 @@ struct Home: View {
           Label("Options", systemImage: "ellipsis.circle")
         }
       }
-    }.font(.headline).panel()
+    }.font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
+      .background(.regularMaterial, in: Capsule())
   }
 }
 struct SearchView: View {
