@@ -1,0 +1,63 @@
+{
+  "metadata": {
+    "id": "fixture",
+    "name": "Test rive droite",
+    "country": "FR",
+    "zone": "Europe/Paris",
+    "revision": "1",
+    "side": "right",
+    "bounds": [
+      1.99,
+      47.99,
+      2.01,
+      48.01
+    ],
+    "margin": 0,
+    "sources": [
+      {
+        "path": "sample.osm.pbf",
+        "date": "2026-12-15",
+        "url": "synthetic",
+        "sha256": "d5bfca487fa42cd1abb50b246e06f99843c4653ab74ec71d5fcb46a16304c092"
+      }
+    ],
+    "rules": "synthetic test",
+    "compiled": "2026-12-15T15:10:21.630318+00:00",
+    "license": "© les contributeurs OpenStreetMap · ODbL 1.0 https://www.openstreetmap.org/copyright",
+    "changes": [],
+    "segments": 19,
+    "points": 21,
+    "movements": 2,
+    "profile": {
+      "maxSpeedExclusive": 60,
+      "maxDirectionalLanesExclusive": 3,
+      "forbid": [
+        "primary",
+        "trunk",
+        "motorway",
+        "steps"
+      ],
+      "unknownConditions": "conservative"
+    }
+  },
+  "counts": {
+    "crossingNodes": 2,
+    "onCrossingWay": 2,
+    "movements": 2
+  },
+  "km": {
+    "residential": {
+      "total": 0.625,
+      "oneway": 0.074
+    },
+    "service": {
+      "total": 0.297
+    },
+    "footway": {
+      "total": 0.119
+    },
+    "primary": {
+      "total": 0.445
+    }
+  }
+}

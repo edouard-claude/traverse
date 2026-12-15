@@ -1,0 +1,40 @@
+<osm version="0.6" generator="Traverse">
+<bounds minlon="1.99" minlat="47.99" maxlon="2.01" maxlat="48.01"/>
+<node id="1" lat="48" lon="1.997"/>
+<node id="2" lat="48" lon="1.998"/>
+<node id="3" lat="48" lon="1.999"/>
+<node id="4" lat="48.001" lon="1.998"/>
+<node id="5" lat="48.001" lon="1.999"/>
+<node id="6" lat="48" lon="2"><tag k="highway" v="crossing"/></node>
+<node id="7" lat="48" lon="2.0002"/>
+<node id="8" lat="48" lon="2.0004"><tag k="highway" v="crossing"/></node>
+<node id="9" lat="48" lon="2.0006"/>
+<node id="10" lat="48" lon="2.002"/>
+<node id="11" lat="48.001" lon="2"/>
+<node id="12" lat="48.001" lon="2.0004"/>
+<node id="13" lat="47.999" lon="2"/>
+<node id="14" lat="47.999" lon="2.0004"/>
+<node id="15" lat="48.0001" lon="1.997"/>
+<node id="16" lat="48.0001" lon="1.998"/>
+<node id="20" lat="48.005" lon="2.0000"/>
+<node id="21" lat="48.005" lon="2.0010"/>
+<node id="22" lat="48.005" lon="2.0020"/>
+<node id="23" lat="48.005" lon="2.0030"/>
+<node id="24" lat="48.005" lon="2.0040"/>
+<way id="101"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+<way id="102"><nd ref="2"/><nd ref="3"/><tag k="highway" v="residential"/></way>
+<way id="103"><nd ref="2"/><nd ref="4"/><nd ref="5"/><nd ref="3"/><tag k="highway" v="service"/></way>
+<way id="104"><nd ref="3"/><nd ref="6"/><nd ref="7"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/></way>
+<way id="105"><nd ref="7"/><nd ref="8"/><nd ref="9"/><tag k="highway" v="footway"/><tag k="footway" v="crossing"/></way>
+<way id="106"><nd ref="9"/><nd ref="10"/><tag k="highway" v="residential"/></way>
+<way id="107"><nd ref="11"/><nd ref="6"/><nd ref="13"/><tag k="highway" v="primary"/></way>
+<way id="108"><nd ref="12"/><nd ref="8"/><nd ref="14"/><tag k="highway" v="primary"/></way>
+<way id="109"><nd ref="15"/><nd ref="16"/><tag k="highway" v="residential"/><tag k="oneway" v="-1"/></way>
+<way id="120"><nd ref="20"/><nd ref="21"/><tag k="highway" v="residential"/></way>
+<way id="121"><nd ref="21"/><nd ref="22"/><tag k="highway" v="residential"/></way>
+<way id="122"><nd ref="22"/><nd ref="23"/><tag k="highway" v="residential"/></way>
+<way id="123"><nd ref="23"/><nd ref="24"/><tag k="highway" v="residential"/></way>
+<relation id="201"><member type="way" ref="101" role="from"/><member type="way" ref="102" role="to"/><member type="node" ref="2" role="via"/><tag k="type" v="restriction"/><tag k="restriction" v="no_straight_on"/></relation>
+<relation id="202"><member type="way" ref="120" role="from"/><member type="way" ref="121" role="via"/><member type="way" ref="122" role="via"/><member type="way" ref="123" role="to"/><tag k="type" v="restriction"/><tag k="restriction:conditional" v="no_straight_on @ (Mo-Fr 07:00-19:00)"/></relation>
+<relation id="203"><member type="way" ref="123" role="from"/><member type="way" ref="122" role="to"/><member type="node" ref="23" role="via"/><tag k="type" v="restriction"/><tag k="restriction" v="no_straight_on"/><tag k="except" v="bicycle"/></relation>
+</osm>

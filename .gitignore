@@ -1,0 +1,11 @@
+.build/
+.venv/
+.ruff_cache/
+.DS_Store
+data/*
+!data/cm.osm.pbf
+xcuserdata/
+*.xcuserstate
+
+# Cahier des charges personnel
+/traverse-spec.md

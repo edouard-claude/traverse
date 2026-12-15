@@ -1,0 +1,497 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["osmium>=4.1", "shapely>=2.0"]
+# ///
+import argparse, sqlite3, json, math, osmium, datetime, zoneinfo, hashlib, os
+from collections import defaultdict, Counter
+from pathlib import Path
+from shapely.geometry import box
+from shapely.ops import unary_union
+
+p = argparse.ArgumentParser()
+p.add_argument("build", choices=["build"])
+p.add_argument("--config", type=Path, required=True)
+p.add_argument("--output", type=Path, required=True)
+a = p.parse_args()
+cfg = json.loads(a.config.read_text())
+for key in "id name country zone revision side bounds rules sources".split():
+    if not cfg.get(key):
+        p.error(f"Champ manquant {key}")
+zoneinfo.ZoneInfo(cfg["zone"])
+if cfg["side"] not in ("left", "right"):
+    p.error("side left/right")
+west, south, east, north = cfg["bounds"]
+margin = cfg["margin"]
+if not (-180 <= west < east <= 180 and -85 < south < north < 85 and margin >= 0):
+    p.error("Emprise incorrecte")
+area = box(west, south, east, north)
+files = []
+covers = []
+for src in cfg["sources"]:
+    f = a.config.parent / src["path"]
+    datetime.date.fromisoformat(src["date"])
+    if not src["url"]:
+        p.error("Source manquante")
+    src["sha256"] = hashlib.sha256(f.read_bytes()).hexdigest()
+    h = osmium.io.Reader(str(f))
+    b = h.header().box()
+    h.close()
+    if not b.valid():
+        p.error("Extrait sans emprise")
+    covers.append(
+        box(b.bottom_left.lon, b.bottom_left.lat, b.top_right.lon, b.top_right.lat)
+    )
+    files.append(f)
+if (
+    not unary_union(covers)
+    .buffer(0.000001)
+    .covers(box(west - margin, south - margin, east + margin, north + margin))
+):
+    p.error("Couverture insuffisante, marge comprise")
+fixes = (
+    json.loads((a.config.parent / cfg["corrections"]).read_text())
+    if cfg.get("corrections")
+    else []
+)
+cfg.update(
+    compiled=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    license="© les contributeurs OpenStreetMap · ODbL 1.0 https://www.openstreetmap.org/copyright",
+    changes=fixes,
+)
+nodes = {}
+tags = {}
+ways = {}
+rels = {}
+
+
+class Read(osmium.SimpleHandler):
+    def node(self, n):
+        x, y = n.location.lon, n.location.lat
+        if (
+            west - margin <= x <= east + margin
+            and south - margin <= y <= north + margin
+        ):
+            nodes[n.id] = (x, y)
+            if n.tags:
+                tags[n.id] = dict(n.tags)
+
+    def way(self, w):
+        if (
+            any(
+                k in w.tags
+                for k in ("highway", "water", "waterway", "barrier", "building")
+            )
+            or w.tags.get("natural") == "water"
+        ):
+            ways[w.id] = ([n.ref for n in w.nodes], dict(w.tags))
+
+    def relation(self, r):
+        if r.tags.get("type", "").startswith("restriction"):
+            rels[r.id] = ([(m.role, m.type, m.ref) for m in r.members], dict(r.tags))
+
+
+for f in files:
+    Read().apply_file(str(f))
+if not nodes:
+    p.error("Aucune donnée")
+# Check occupied tiles too: PBF headers alone may overstate the actual coverage.
+nx, ny = [max(1, math.floor(span / 0.025)) for span in (east - west, north - south)]
+tiles = {
+    (int((x - west) * nx / (east - west)), int((y - south) * ny / (north - south)))
+    for x, y in nodes.values()
+}
+if any((x, y) not in tiles for x in range(nx) for y in range(ny)):
+    p.error("Trou dans la couverture urbaine demandée")
+ban = set()
+for fix in fixes:
+    for k in ["date", "source", "direction", "op", "ids"]:
+        if not fix.get(k):
+            p.error("Correction incomplète " + k)
+    for i in fix["ids"]:
+        if i not in ways:
+            p.error(f"Way absent {i}")
+        if fix["direction"] not in ["both", "forward", "backward"]:
+            p.error("Direction")
+        if fix["op"] == "exclude":
+            ban.add((i, fix["direction"]))
+        elif fix["op"] == "tags" and fix["direction"] == "both":
+            ways[i][1].update(fix["tags"])
+        else:
+            p.error("Opération inconnue")
+tmp = a.output.with_suffix(".building")
+tmp.unlink(missing_ok=True)
+db = sqlite3.connect(tmp)
+db.executescript("""
+pragma user_version=1;
+create table metadata(json text);
+create table point(id integer primary key,x real,y real,flags integer);
+create table way(id integer primary key,kind text,name text,tags text);
+create table segment(id integer primary key,way integer,a integer,b integer,fwd integer,rev integer,cost real,crossing integer);
+create virtual table spatial using rtree(id,x1,x2,y1,y2);
+create table movement(id integer,via integer,sequence text,exclusive integer);
+create table relation(id integer primary key,members text,tags text);
+create table place(name text,x real,y real);
+create table feature(id integer primary key,tags text);
+""")
+
+
+def inside(i):
+    if i not in nodes:
+        return False
+    x, y = nodes[i]
+    return west <= x <= east and south <= y <= north
+
+
+def number(s):
+    try:
+        return float(s.split()[0]) * (1.609344 if "mph" in s else 1)
+    except:
+        return None
+
+
+def denied(v):
+    return v in (
+        "no",
+        "private",
+        "customers",
+        "delivery",
+        "destination",
+        "agricultural",
+        "forestry",
+        "permit",
+        "use_sidepath",
+    )
+
+
+def crossing(t):
+    return (
+        t.get("highway") == "crossing"
+        or t.get("footway") == "crossing"
+        or "crossing" in t
+        or "crossing:signals" in t
+        or "crossing:markings" in t
+    )
+
+
+def blocked(t):
+    return (
+        t.get("barrier", "no")
+        not in ("no", "bollard", "entrance", "kerb", "cattle_grid")
+        or t.get("kerb") == "raised"
+        or denied(t.get("access"))
+    )
+
+
+stats = defaultdict(Counter)
+used = set()
+hard = set()
+links = set()
+seg = 0
+geometry = []
+roads = set()
+for i, (ns, t) in ways.items():
+    h = t.get("highway")
+    if not h:
+        if "water" in t or t.get("natural") == "water" or "waterway" in t:
+            h = "_water"
+        elif "building" in t or "barrier" in t:
+            h = "_wall"
+        else:
+            continue
+    if not any(map(inside, ns)):
+        continue
+    name = t.get("name:en", t.get("name", ""))
+    db.execute(
+        "insert into way values(?,?,?,?)",
+        (i, h, name, json.dumps(t, ensure_ascii=False)),
+    )
+    on = t.get(
+        "oneway", "yes" if t.get("junction") in ("roundabout", "circular") else "no"
+    )
+    bikeon = t.get("oneway:bicycle", on)
+    cross = (
+        t.get("footway") == "crossing"
+        or t.get("cycleway") == "crossing"
+        or (h in ("footway", "path") and crossing(t))
+    )
+    major = h.split("_")[0] in ("motorway", "trunk", "primary") or (i, "both") in ban
+    bike = t.get("bicycle", t.get("vehicle", t.get("access")))
+    foot = t.get("foot", t.get("access"))
+
+    def mode(d):
+        speed = number(t.get("maxspeed:" + d, t.get("maxspeed")))
+        lanes = number(
+            t.get(
+                "lanes:" + d,
+                t.get("lanes") if on in ("yes", "1", "true", "-1") else None,
+            )
+        )
+        if major or (i, d) in ban or (speed or 0) >= 60 or (lanes or 0) >= 3:
+            return 0
+        if (
+            h
+            not in "residential living_street service cycleway pedestrian path footway track unclassified road secondary tertiary secondary_link tertiary_link".split()
+        ):
+            return 0
+        if (
+            t.get("area") == "yes"
+            or t.get("service") in ("driveway", "parking_aisle", "emergency_access")
+            or any(
+                k in t
+                for k in (
+                    "access:conditional",
+                    "oneway:conditional",
+                    "bicycle:conditional",
+                    "vehicle:conditional",
+                )
+            )
+        ):
+            return 0
+        walk = cross or h in ("footway", "pedestrian", "path") or bike == "dismount"
+        if walk:
+            if denied(foot) or "foot:conditional" in t or t.get("crossing") == "no":
+                return 0
+            if h not in ("footway", "pedestrian", "path", "cycleway") and (
+                on not in ("no", "0", "false") or t.get("sidewalk") == "separate"
+            ):
+                return 0
+            if t.get("oneway:foot") in (("yes", "1") if d == "backward" else ("-1",)):
+                return 0
+            if (
+                cross
+                or bike not in ("yes", "designated", "permissive")
+                or h == "footway"
+            ):
+                return 2
+        if denied(t.get("bicycle:" + d, bike)) or bikeon not in (
+            ("no", "0", "false", "-1")
+            if d == "backward"
+            else ("no", "0", "false", "yes", "true", "1")
+        ):
+            return 0
+        return 1
+
+    fw, bw = mode("forward"), mode("backward")
+    cost = {
+        "cycleway": 1,
+        "residential": 1.08,
+        "living_street": 1.05,
+        "service": 1.4,
+        "secondary": 5,
+        "tertiary": 3.2,
+        "secondary_link": 6,
+        "tertiary_link": 4,
+    }.get(h, 1.7)
+    if h.startswith(("secondary", "tertiary")):
+        cost += 0.2 * (number(t.get("lanes")) or 0) + 0.015 * (
+            number(t.get("maxspeed")) or 0
+        )
+    if "track" in (t.get("cycleway"), t.get("cycleway:left"), t.get("cycleway:right")):
+        cost = max(1.1, cost * 0.7)
+    for u, v in zip(ns, ns[1:]):
+        if u == v or not inside(u) or not inside(v):
+            continue
+        x, y = nodes[u]
+        X, Y = nodes[v]
+        if (x, y) == (X, Y):
+            continue
+        f, r = fw, bw
+        if (
+            blocked(tags.get(u, {}))
+            or blocked(tags.get(v, {}))
+            or (cross and any(tags.get(j, {}).get("crossing") == "no" for j in (u, v)))
+        ):
+            f = r = 0
+        if any(tags.get(j, {}).get("bicycle") in ("no", "dismount") for j in (u, v)):
+            f = 0 if f == 1 else f
+            r = 0 if r == 1 else r
+        if any(denied(tags.get(j, {}).get("foot")) for j in (u, v)):
+            f = 0 if f == 2 else f
+            r = 0 if r == 2 else r
+        seg += 1
+        used.update((u, v))
+        db.execute(
+            "insert into segment values(?,?,?,?,?,?,?,?)",
+            (seg, i, u, v, f, r, cost, int(cross)),
+        )
+        db.execute(
+            "insert into spatial values(?,?,?,?,?)",
+            (seg, min(x, X), max(x, X), min(y, Y), max(y, Y)),
+        )
+        if h.startswith("_"):
+            continue
+        roads.add(i)
+        if major or (
+            not fw
+            and not bw
+            and h.startswith(("secondary", "tertiary", "unclassified", "residential"))
+        ):
+            hard.update((u, v))
+        if cross and (f or r):
+            links.update((u, v))
+        km = 111.2 * math.hypot((X - x) * math.cos(math.radians(y)), Y - y)
+        for k, yes in [
+            ("total", True),
+            ("speed", number(t.get("maxspeed")) != None),
+            ("lanes", number(t.get("lanes")) != None),
+            ("oneway", t.get("oneway") in ("yes", "1", "true", "-1")),
+        ]:
+            if yes:
+                stats[h][k] += km
+        if (
+            major
+            or cross
+            or (
+                not fw
+                and not bw
+                and h in ("secondary", "tertiary", "secondary_link", "tertiary_link")
+            )
+        ):
+            geometry.append(
+                dict(
+                    type="Feature",
+                    properties=dict(
+                        way=i, name=name, kind="crossing" if cross else "excluded"
+                    ),
+                    geometry=dict(type="LineString", coordinates=[nodes[u], nodes[v]]),
+                )
+            )
+counts = Counter()
+for i, t in tags.items():
+    if not inside(i):
+        continue
+    if (
+        "entrance" in t
+        and t["entrance"] not in ("no", "exit", "service", "emergency")
+        and not blocked(t)
+        and not denied(t.get("foot"))
+    ):
+        if i in used:
+            counts["entrances"] += 1
+    if "name" in t and any(
+        k in t
+        for k in ("amenity", "tourism", "place", "shop", "historic", "public_transport")
+    ):
+        db.execute(
+            "insert into place values(?,?,?)",
+            (
+                " · ".join(
+                    dict.fromkeys(
+                        t[k] for k in ("name:en", "name", "name:th") if k in t
+                    )
+                ),
+                *nodes[i],
+            ),
+        )
+    if t.get("highway") == "traffic_signals":
+        counts["trafficSignals"] += 1
+    if (
+        crossing(t)
+        or t.get("highway") == "traffic_signals"
+        or "barrier" in t
+        or "entrance" in t
+    ):
+        db.execute(
+            "insert into feature values(?,?)", (i, json.dumps(t, ensure_ascii=False))
+        )
+    if crossing(t):
+        counts["crossingNodes"] += 1
+        if (
+            t.get("crossing") in ("marked", "zebra", "uncontrolled")
+            or t.get("crossing:markings", "no") != "no"
+        ):
+            counts["marked"] += 1
+        if t.get("crossing:signals") == "yes" or t.get("crossing") == "traffic_signals":
+            counts["pedestrianSignals"] += 1
+        if i in links:
+            counts["onCrossingWay"] += 1
+for i in used:
+    t = tags.get(i, {})
+    flags = (
+        int(i in hard)
+        + 2 * int(crossing(t))
+        + 4 * int(t.get("highway") == "traffic_signals")
+        + 8
+        * int(
+            t.get("entrance") in ("main", "yes", "staircase", "shop")
+            and not blocked(t)
+            and not denied(t.get("foot"))
+        )
+    )
+    db.execute("insert into point values(?,?,?,?)", (i, *nodes[i], flags))
+for i, (members, t) in rels.items():
+
+    def refs(role, typ):
+        return [n for r, k, n in members if r == role and k == typ]
+
+    if not roads.intersection(refs("from", "w") + refs("to", "w")):
+        continue
+    db.execute(
+        "insert into relation values(?,?,?)", (i, json.dumps(members), json.dumps(t))
+    )
+    if (
+        "bicycle" in t.get("except", "").replace(" ", "").split(";")
+        and "restriction:bicycle" not in t
+    ):
+        continue
+    rule = t.get(
+        "restriction:bicycle",
+        t.get(
+            "restriction:bicycle:conditional",
+            t.get("restriction", t.get("restriction:conditional", "")),
+        ),
+    )
+    if not rule:
+        continue
+    for fr in refs("from", "w"):
+        for to in refs("to", "w"):
+            seq = [fr] + refs("via", "w") + [to]
+            via = refs("via", "n")
+            if not via and len(seq) < 3:
+                counts["missingViaConservative"] += 1
+            db.execute(
+                "insert into movement values(?,?,?,?)",
+                (
+                    i,
+                    via[0] if via else 0,
+                    json.dumps(seq),
+                    int(rule.startswith("only")),
+                ),
+            )
+            counts["movements"] += 1
+if any(i not in roads for c in fixes for i in c["ids"]):
+    p.error("Correction hors emprise ou sans géométrie")
+if not db.execute("select count(*) from segment where fwd=1 or rev=1").fetchone()[0]:
+    p.error("Aucun arc vélo")
+cfg.update(
+    segments=seg,
+    points=len(used),
+    movements=counts["movements"],
+    profile=dict(
+        maxSpeedExclusive=60,
+        maxDirectionalLanesExclusive=3,
+        forbid=["primary", "trunk", "motorway", "steps"],
+        unknownConditions="conservative",
+    ),
+)
+db.execute("insert into metadata values(?)", (json.dumps(cfg, ensure_ascii=False),))
+db.commit()
+db.close()
+# A 32-byte trailer detects damage to payload pages ignored by SQLite quick_check.
+digest = hashlib.sha256(tmp.read_bytes()).digest()
+with tmp.open("ab") as out:
+    out.write(digest)
+os.replace(tmp, a.output)
+report = dict(
+    metadata=cfg,
+    counts=counts,
+    km={h: {k: round(v, 3) for k, v in row.items()} for h, row in stats.items()},
+)
+a.output.with_suffix(".audit.json").write_text(
+    json.dumps(report, ensure_ascii=False, indent=2)
+)
+a.output.with_suffix(".geojson").write_text(
+    json.dumps(dict(type="FeatureCollection", features=geometry), ensure_ascii=False)
+)
+print(seg, counts)

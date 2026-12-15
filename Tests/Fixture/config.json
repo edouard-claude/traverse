@@ -1,0 +1,1 @@
+{"id":"fixture","name":"Test rive droite","country":"FR","zone":"Europe/Paris","revision":"1","side":"right","bounds":[1.99,47.99,2.01,48.01],"margin":0,"sources":[{"path":"sample.osm.pbf","date":"2026-12-15","url":"synthetic"}],"rules":"synthetic test"}

@@ -1,0 +1,27 @@
+version de livraison
+Test Case '-[TraverseTests.Addresses testAddressAudit]' passed (1.069 seconds).
+Test Case '-[TraverseTests.Routes testAtomic]' passed (0.005 seconds).
+Test Case '-[TraverseTests.Routes testCity]' passed (0.629 seconds).
+Test Case '-[TraverseTests.Routes testDetour]' passed (0.633 seconds).
+Test Case '-[TraverseTests.Routes testFixture]' passed (0.001 seconds).
+Test Case '-[TraverseTests.Routes testRefugeStop]' passed (0.000 seconds).
+Test Case '-[TraverseTests.Routes testTracking]' passed (0.000 seconds).
+Test Case '-[TraverseTests.Routes testViaWays]' passed (0.001 seconds).
+Test Suite 'All tests' passed at 2026-12-15 22:10:29.934.
+Place Tha Phae Gate 389507360 1 1202 30
+Place Wat Phra Singh 695502506 68 429 0
+Place Wat Chedi Luang 1267029558 72 565 0
+Place MAYA Lifestyle Shopping Center 692291875 93 3829 701
+Place Three Kings Monument 688758275 43 193 0
+Place Wat Chiang Man 382406379 55 871 0
+Place One Nimman 1343973314 17 3644 315
+Chiang Mai 130822234 1259664878 679.0621169530335 0.0 0 0.0002599954605102539
+Chiang Mai 90564598 138507748 1196.6139418054174 0.0 0 0.0006250143051147461
+Chiang Mai 130822234 1211836744 1393.275777264781 219.22693130629693 4 0.001332998275756836
+Chiang Mai 1211836744 130822234 971.0229763355952 219.22693025059104 4 0.00045800209045410156
+Chiang Mai 342881869 19875149 93.63939499096081 93.63939499096081 4 4.1961669921875e-05
+Test Case '-[TraverseUI.Flow testFromGPS]' passed (27.794 seconds).
+Test Case '-[TraverseUI.Flow testRide]' passed (16.450 seconds).
+** TEST SUCCEEDED **
+** BUILD SUCCEEDED **
+1addf70cf75a826cfde2bd1d27cfa8101f80cae0633b60724fcda02fa523e4f6  Delivery/ChiangMai.traverse

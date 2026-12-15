@@ -1,0 +1,7 @@
+{
+ "id":"chiang-mai","name":"Chiang Mai","country":"TH","zone":"Asia/Bangkok",
+ "revision":"2026-12-14.1","side":"left","bounds":[98.93,18.74,99.04,18.84],"margin":0.01,
+ "sources":[{"path":"../data/cm.osm.pbf","date":"2026-12-14","url":"https://download.geofabrik.de/asia/thailand/thailand-261214.osm.pbf"}],
+ "rules":"Famille v1, OSM et Road Traffic Act Thaïlande art. 41, circulation à gauche",
+ "corrections":"moat.json"
+}
